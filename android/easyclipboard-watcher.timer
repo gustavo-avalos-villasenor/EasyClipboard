@@ -1,0 +1,10 @@
+[Unit]
+Description=Comprobar cada 2 minutos el vigilante del portapapeles del Pixel
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

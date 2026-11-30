@@ -162,11 +162,11 @@ Cada texto que copias en un equipo (o eliges en el panel) se sube cifrado con la
 - No se envía lo que excluyen los gestores de contraseñas, ni lo que acaba de llegar de otro equipo (se compara la huella SHA-256 del texto).
 - Al configurar un equipo nuevo no se aplica lo que ya hubiera en el servidor; solo lo que se copie después.
 - Se desactiva desde la bandeja: **«Compartir lo copiado con el móvil»** (crea `panel-data\live-off`).
-- Por ahora solo texto; las imágenes siguen sincronizándose como fijados.
 
-**App Android** (en el host: `/home/Pixel/easyclipboard/`, se compila e instala por ADB con `build.sh --install`):
+**App Android** (código en [`android/`](android/), con su [README](android/README.md); se compila sin Gradle e instala por ADB con `android/build.sh --install`):
 
 - **PC → móvil:** automático. Un servicio en primer plano mantiene el canal SSE y se reconecta al cambiar de red.
-- **Móvil → PC:** con un toque. Android (10+) solo deja leer el portapapeles a la app que tiene el foco: botón «Enviar al PC» de Ajustes rápidos, la acción de la notificación, el botón de la app o Compartir → «Enviar al PC». El contenido marcado como sensible no se envía.
+- **Móvil → PC:** automático gracias a un **vigilante** (`Watcher.java`). Android 10+ no deja a las apps leer el portapapeles en segundo plano, pero el usuario `shell` de ADB sí puede. Un equipo con ADB lo lanza con `app_process` desde el propio APK (`watcher.sh`, más `easyclipboard-watcher.timer` para relanzarlo). Escucha los cambios y pasa el texto o la imagen a la app con un broadcast que solo `shell` puede emitir. Sin ADB quedan los botones: «Enviar al PC» de Ajustes rápidos, la notificación, la app o Compartir. El contenido marcado como sensible nunca se envía.
+- **Nunca vacío:** si el portapapeles del móvil queda vacío (Android 13+ lo vacía a la hora, otra app lo borra o el móvil se reinicia), el vigilante pide a la app que vuelva a poner lo último copiado del servidor. Como las contraseñas del móvil nunca se suben, no vuelven.
 - Muestra los fijados de texto; tocar uno lo copia.
 - Configuración: URL, un token propio (`token create --name pixel`) y la **misma clave**; admite importar un `.ecsync`. Se guarda cifrada con el Android Keystore.
