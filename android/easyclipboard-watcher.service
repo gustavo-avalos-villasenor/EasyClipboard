@@ -1,0 +1,8 @@
+[Unit]
+Description=Arrancar en el Pixel el vigilante del portapapeles de EasyClipboard
+After=network-online.target tailscaled.service pixel-adb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n /run/easyclipboard-watcher.lock /home/Pixel/easyclipboard/watcher.sh
+TimeoutStartSec=60

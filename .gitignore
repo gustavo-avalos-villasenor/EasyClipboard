@@ -8,3 +8,10 @@
 !sync.cs
 !SYNC.md
 *.ecsync
+# App Android (código fuente; nunca keystore.jks, .serial ni out/)
+!android/
+!android/**
+android/out/
+android/keystore.jks
+android/.serial
+*.jks

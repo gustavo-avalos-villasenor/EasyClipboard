@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.easyclipboard" android:versionCode="6" android:versionName="1.4">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <application android:label="EasyClipboard" android:icon="@android:drawable/ic_menu_edit"
+        android:allowBackup="false" android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!-- Ventana invisible: Android solo deja leer el portapapeles a la app que tiene el foco. -->
+        <activity android:name=".SendActivity" android:exported="true" android:label="Enviar al PC"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:taskAffinity=""
+            android:excludeFromRecents="true" android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".SyncService" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Sincronización del portapapeles con un servidor propio"/>
+        </service>
+        <service android:name=".SendTile" android:exported="true" android:label="Enviar al PC"
+            android:icon="@android:drawable/ic_menu_send"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
+        <service android:name=".KeepAliveJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <!-- Imagen recibida del PC: solo lectura; el portapapeles concede el permiso a la app que pega. -->
+        <provider android:name=".Images" android:authorities="com.example.easyclipboard.images"
+            android:exported="false" android:grantUriPermissions="true"/>
+        <!-- Solo el vigilante (usuario shell de ADB) o el sistema pueden enviarle texto. -->
+        <receiver android:name=".ClipReceiver" android:exported="true"
+            android:permission="android.permission.READ_CLIPBOARD_IN_BACKGROUND"/>
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
