@@ -13,7 +13,7 @@ No imprimir ni compartir tokens por chat. Pruebas: `python3 server/test_server.p
 
 **Quién está conectado:** `journalctl -u clipboard-secret-server | grep eventos` muestra `eventos: conectado <dispositivo>` y `desconectado <dispositivo>` (solo el nombre del token). Dispositivos dados de alta: `claude-host` (comando `clipboard` de este host), `pixel` y `windows-1` (PC).
 
-Historia: hasta el 2026-12-09 vivió sin git en `/home/SecretServer/clipboard-secret-server/` (datos en `data/`, secretos en `secrets/`). Respaldo de la migración: `/var/backups/easyclipboard-migracion-20261209.tar.gz`.
+Historia: hasta el 2026-12-09 vivió sin git en `/home/SecretServer/clipboard-secret-server/` (datos en `data/`, secretos en `secrets/`).
 
 ## Instalación en el host
 
