@@ -17,7 +17,7 @@ Sustituto ligero del panel **Win+V** de Windows 10/11. Es un único archivo C# (
 | .NET Framework 4.x (viene con Windows) | `dir %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` |
 | Git (solo para clonar y actualizar) | `git --version` |
 
-No hacen falta permisos de administrador.
+Solo hace falta ser administrador una vez, al activar el arranque automático (sección 4).
 
 ## 2. Instalación
 
@@ -45,15 +45,17 @@ panel.exe
 
 Clic derecho en el icono de la bandeja y activa **«Iniciar con Windows»**.
 
-Esto crea la entrada `EasyClipboard` en `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Arranca oculto (`--background`) desde la ruta actual de `panel.exe`. Si mueves la carpeta, desactívalo y vuelve a activarlo desde la nueva ubicación.
+Windows pide permiso de administrador **una sola vez** y crea la tarea programada `EasyClipboard`. Esta arranca el panel oculto (`--background`) y **elevado** al iniciar sesión, sin volver a mostrar el aviso. Elevado, Win+V también funciona cuando la ventana activa se ejecuta como administrador (WireGuard, Administrador de tareas, terminales elevadas…), y el pegado automático también llega a esas ventanas. `activar-inicio.cmd` hace lo mismo desde la consola.
+
+Con la tarea instalada, `panel.exe` e `iniciar.cmd` abren la copia elevada a través de la tarea, en lugar de arrancar otra sin elevar. Si mueves la carpeta, desactiva la opción y vuelve a activarla desde la nueva ubicación.
 
 Para comprobarlo:
 
 ```cmd
-reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v EasyClipboard
+schtasks /query /tn EasyClipboard
 ```
 
-> En versiones anteriores la entrada se llamaba `CodexClipboardPanel`. Al activar o desactivar la opción se elimina automáticamente.
+> En versiones anteriores el arranque usaba la entrada `EasyClipboard` o `CodexClipboardPanel` de `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Al activar o desactivar la opción se elimina automáticamente.
 
 ## 5. Uso diario
 
@@ -111,8 +113,8 @@ No se modifica nada más del sistema: ni servicios, ni `DisabledHotkeys`, ni los
 | Síntoma | Causa y solución |
 | --- | --- |
 | Win+V abre el panel de Windows | EasyClipboard no está en marcha (`tasklist /FI "IMAGENAME eq panel.exe"`); arráncalo. Si al iniciar avisó «No se pudo interceptar Win+V», reinícialo |
-| Win+V abre el de Windows solo a veces | Si la ventana activa se ejecuta **como administrador** (Administrador de tareas, una terminal elevada…), Windows no deja que un programa normal vea sus teclas. Pulsa Win+V desde otra ventana o usa el icono de la bandeja. Si Windows quita el gancho por un bloqueo puntual, EasyClipboard lo reinstala solo en unos 2 s |
-| No pega en una ventana | Esa ventana se ejecuta como administrador y Windows bloquea el pegado automático. El contenido ya está en el portapapeles: pulsa `Ctrl+V` |
+| Win+V abre el de Windows solo a veces | La ventana activa se ejecuta **como administrador** (WireGuard, Administrador de tareas, una terminal elevada…) y EasyClipboard no está elevado: Windows no deja que un programa normal vea sus teclas. Activa **«Iniciar con Windows»** (sección 4) para que arranque elevado. Si Windows quita el gancho por un bloqueo puntual, EasyClipboard lo reinstala solo en unos 2 s |
+| No pega en una ventana | Esa ventana se ejecuta como administrador y EasyClipboard no está elevado (ver sección 4), así que Windows bloquea el pegado automático. El contenido ya está en el portapapeles: pulsa `Ctrl+V` |
 | Se abre el menú Inicio al soltar Win | Avísalo con la versión de Windows. Mientras tanto, suelta `V` antes que `Win` |
 | No aparece algo que copié | Venía de un gestor de contraseñas (se excluye a propósito), era texto de más de 4 MB, o era idéntico a uno existente (en ese caso sube arriba) |
 | El antivirus avisa | El programa usa un gancho de teclado de bajo nivel para capturar Win+V. Es el mismo mecanismo que AutoHotkey. Revisa el código en `panel.cs` y añade una exclusión si lo apruebas |

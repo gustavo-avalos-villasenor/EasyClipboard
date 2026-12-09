@@ -7,7 +7,9 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -56,6 +58,7 @@ internal static class Native {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int processId);
+  [DllImport("user32.dll")] public static extern bool ChangeWindowMessageFilterEx(IntPtr hwnd, uint msg, uint action, IntPtr changeInfo);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint to, bool doAttach);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr processId);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
@@ -421,17 +424,60 @@ internal sealed partial class ClipPanel : Form {
     }
   }
 
-  bool IsAutostart() {
+  // Inicio automático: tarea programada con privilegios elevados. Así el gancho de Win+V también ve las teclas
+  // cuando la ventana activa se ejecuta como administrador (WireGuard, Administrador de tareas, terminales elevadas…).
+  const string TaskName = "EasyClipboard";
+  static bool IsElevated() {
+    try { using (var id = WindowsIdentity.GetCurrent()) return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator); } catch { return false; }
+  }
+  static int RunTool(string file, string args, bool elevate) {
+    try {
+      var psi = new System.Diagnostics.ProcessStartInfo(file, args) { CreateNoWindow = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden };
+      if (elevate && !IsElevated()) psi.Verb = "runas"; else psi.UseShellExecute = false;
+      using (var p = System.Diagnostics.Process.Start(psi)) { if (!p.WaitForExit(30000)) return -1; return p.ExitCode; }
+    } catch { return -1; } // UAC rechazado o herramienta ausente
+  }
+  static bool TaskExists() { return RunTool("schtasks.exe", "/query /tn " + TaskName, false) == 0; }
+  static bool HasRunKey() {
     try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && (k.GetValue(RunName) != null || k.GetValue(OldRunName) != null); } catch { return false; }
   }
+  static void DeleteRunKey() {
+    try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (k != null) { k.DeleteValue(RunName, false); k.DeleteValue(OldRunName, false); } } catch { }
+  }
+  static string TaskXml() {
+    string user, exe = Application.ExecutablePath;
+    using (var id = WindowsIdentity.GetCurrent()) user = id.Name;
+    Func<string, string> x = SecurityElement.Escape;
+    return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n" +
+      "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n" +
+      " <RegistrationInfo><Description>EasyClipboard: panel de Win+V. Se ejecuta elevado para capturar Win+V también en ventanas de administrador.</Description></RegistrationInfo>\n" +
+      " <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + x(user) + "</UserId></LogonTrigger></Triggers>\n" +
+      " <Principals><Principal id=\"Author\"><UserId>" + x(user) + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\n" +
+      " <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" +
+      "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable>" +
+      "<IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings><AllowStartOnDemand>true</AllowStartOnDemand>" +
+      "<Enabled>true</Enabled><Hidden>false</Hidden><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>\n" +
+      " <Actions Context=\"Author\"><Exec><Command>" + x(exe) + "</Command><Arguments>--background</Arguments><WorkingDirectory>" + x(Path.GetDirectoryName(exe)) + "</WorkingDirectory></Exec></Actions>\n" +
+      "</Task>\n";
+  }
+  // Pide UAC una sola vez (si hace falta) para crear o borrar la tarea. Devuelve false si no se pudo.
+  static bool ApplyAutostart(bool on) {
+    if (on) {
+      var xml = Path.Combine(Path.GetTempPath(), "EasyClipboard-task.xml");
+      try {
+        File.WriteAllText(xml, TaskXml(), Encoding.Unicode);
+        if (RunTool("schtasks.exe", "/create /tn " + TaskName + " /xml \"" + xml + "\" /f", true) != 0) return false;
+      } catch (Exception ex) { Log("autostart", ex); return false; }
+      finally { try { File.Delete(xml); } catch { } }
+      DeleteRunKey(); // la entrada antigua arrancaría una copia sin elevar
+      return true;
+    }
+    DeleteRunKey();
+    return !TaskExists() || RunTool("schtasks.exe", "/delete /tn " + TaskName + " /f", true) == 0;
+  }
+  bool IsAutostart() { return TaskExists() || HasRunKey(); }
   void SetAutostart(bool on) {
-    try {
-      using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) {
-        if (on) k.SetValue(RunName, "\"" + Application.ExecutablePath + "\" --background");
-        else k.DeleteValue(RunName, false);
-        k.DeleteValue(OldRunName, false); // nombre de versiones anteriores
-      }
-    } catch (Exception ex) { Log("autostart", ex); Notify("No se pudo cambiar el inicio automático."); }
+    if (!ApplyAutostart(on)) Notify("No se pudo cambiar el inicio automático (¿se canceló el aviso de administrador?).");
   }
 
   // ---------- Almacén ----------
@@ -990,6 +1036,7 @@ internal sealed partial class ClipPanel : Form {
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
     Native.AddClipboardFormatListener(Handle);
+    Native.ChangeWindowMessageFilterEx(Handle, (uint)WM_SHOWPANEL, 1, IntPtr.Zero); // copias sin elevar pueden pedir que se muestre
     lastSequence = Native.GetClipboardSequenceNumber();
     StartHooks();
     if (!background) BeginInvoke(new Action(ShowPanel));
@@ -1011,13 +1058,26 @@ internal sealed partial class ClipPanel : Form {
   }
 
   [STAThread] static void Main(string[] args) {
+    if (args.Contains("--enable-autostart")) { Environment.Exit(ApplyAutostart(true) ? 0 : 1); return; }
+    if (args.Contains("--disable-autostart")) { Environment.Exit(ApplyAutostart(false) ? 0 : 1); return; }
+    bool background = args.Contains("--background");
     bool created;
-    using (var mutex = new Mutex(true, @"Local\CodexClipboardPanel", out created)) {
-      if (!created) {
-        var existing = Native.FindWindow(null, WindowTitle);
-        if (existing != IntPtr.Zero) { Native.AllowSetForegroundWindow(-1); Native.PostMessage(existing, (uint)WM_SHOWPANEL, IntPtr.Zero, IntPtr.Zero); }
-        return;
-      }
+    Mutex mutex;
+    try { mutex = new Mutex(true, @"Local\CodexClipboardPanel", out created); }
+    catch (UnauthorizedAccessException) { mutex = null; created = false; } // la copia en marcha es elevada
+    if (!created) {
+      if (mutex != null) mutex.Dispose();
+      if (!background) ShowExisting(0);
+      return;
+    }
+    // Sin elevar y con la tarea instalada: arrancar la copia elevada (sin aviso de UAC) en lugar de esta.
+    if (!IsElevated() && TaskExists()) {
+      mutex.ReleaseMutex(); mutex.Dispose();
+      if (RunTool("schtasks.exe", "/run /tn " + TaskName, false) == 0) { if (!background) ShowExisting(5000); return; }
+      try { mutex = new Mutex(true, @"Local\CodexClipboardPanel", out created); } catch (UnauthorizedAccessException) { mutex = null; created = false; }
+      if (!created) { if (mutex != null) mutex.Dispose(); return; }
+    }
+    using (mutex) {
       // Menos pausas largas del recolector: una pausa que bloquee el hilo de los ganchos hace que Windows los quite.
       System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
       Application.EnableVisualStyles();
@@ -1025,8 +1085,15 @@ internal sealed partial class ClipPanel : Form {
       Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
       Application.ThreadException += (s, e) => Log("ui", e.Exception);
       AppDomain.CurrentDomain.UnhandledException += (s, e) => Log("fatal", e.ExceptionObject as Exception);
-      Application.Run(new ClipPanel(args.Contains("--background")));
+      Application.Run(new ClipPanel(background));
       GC.KeepAlive(mutex);
     }
+  }
+
+  static void ShowExisting(int waitMs) {
+    var until = Environment.TickCount + waitMs;
+    IntPtr existing;
+    while ((existing = Native.FindWindow(null, WindowTitle)) == IntPtr.Zero && Environment.TickCount < until) Thread.Sleep(100);
+    if (existing != IntPtr.Zero) { Native.AllowSetForegroundWindow(-1); Native.PostMessage(existing, (uint)WM_SHOWPANEL, IntPtr.Zero, IntPtr.Zero); }
   }
 }
