@@ -11,6 +11,8 @@ En producción en JJVM: `clipboard-secret-server.service`, escucha en `127.0.0.1
 
 No imprimir ni compartir tokens por chat. Pruebas: `python3 server/test_server.py`.
 
+**Quién está conectado:** `journalctl -u clipboard-secret-server | grep eventos` muestra `eventos: conectado <dispositivo>` y `desconectado <dispositivo>` (solo el nombre del token). Dispositivos dados de alta: `claude-host` (comando `clipboard` de este host), `pixel` y `windows-1` (PC).
+
 Historia: hasta el 2026-12-09 vivió sin git en `/home/SecretServer/clipboard-secret-server/` (datos en `data/`, secretos en `secrets/`). Respaldo de la migración: `/var/backups/easyclipboard-migracion-20261209.tar.gz`.
 
 ## Instalación en el host
@@ -46,7 +48,7 @@ Se guardan el estado actual y diez revisiones anteriores. Para copias coherentes
 
 Además del blob de fijados, hay un segundo hueco `/v1/clipboard/live` (tabla `live`, una sola fila, sin historial): `GET` con `ETag`/`304`, `PUT` sin precondición (gana el último; `If-Match` opcional). Cada `PUT` emite `event: live` en `/v1/clipboard/events`; el cliente Windows antiguo lo ignora. Lo usan la app Android (`android/`) y EasyClipboard para Windows desde el commit «Compartir lo último copiado…».
 
-Tokens: `pixel` (móvil, ya configurado; el archivo con el token se borró el 25-nov). `/etc/easyclipboard/windows-1.token` es antiguo: el token `windows-1` actual se regeneró el 20-nov y no coincide con ese archivo.
+Tokens: `pixel` (móvil, ya configurado; el archivo con el token se borró el 25-nov).
 
 ## Comando `clipboard` (acceso desde el host, 2026-11-25)
 
