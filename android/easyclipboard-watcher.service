@@ -4,5 +4,5 @@ After=network-online.target tailscaled.service pixel-adb.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock -n /run/easyclipboard-watcher.lock /home/Pixel/easyclipboard/watcher.sh
+ExecStart=/usr/bin/flock -n /run/easyclipboard-watcher.lock /home/EasyClipboard/android/watcher.sh
 TimeoutStartSec=60

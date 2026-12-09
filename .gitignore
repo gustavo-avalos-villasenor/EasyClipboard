@@ -8,6 +8,17 @@
 !sync.cs
 !SYNC.md
 *.ecsync
+# Servidor de secretos (código; datos y secretos viven en /var/lib y /etc, nunca aquí)
+!server/
+!server/**
+server/__pycache__/
+server/data/
+server/secrets/
+server/upload/
+*.bak*
+*.sqlite3
+*.key
+*.token
 # App Android (código fuente; nunca keystore.jks, .serial ni out/)
 !android/
 !android/**

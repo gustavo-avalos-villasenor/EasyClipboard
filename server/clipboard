@@ -1,0 +1,166 @@
+#!/usr/bin/python3 -I
+"""Acceso al portapapeles compartido (PC + móvil) desde este host.
+
+  clipboard leer             imprime lo último copiado en cualquier equipo (origen y hora a stderr).
+                             Si es una imagen, la guarda como PNG en /var/tmp/clipboard/ e imprime la ruta.
+  clipboard copiar "texto"   lo pone en el portapapeles del PC y del móvil (sin texto: lee stdin)
+  clipboard copiar --imagen archivo.png
+                             pone esa imagen PNG (hasta 2 MB) en el portapapeles del PC y del móvil
+  clipboard estado           origen, hora y tipo de lo último copiado, sin mostrar el contenido
+
+Usa /v1/clipboard/live de ClipboardSecretServer con el token `claude-host` y la clave E2EE
+guardada en /etc/easyclipboard/clipboard.key (solo root). Mismo formato ECS1 que EasyClipboard (Windows/Android).
+No da acceso a los fijados a propósito: contienen contraseñas.
+"""
+import base64, datetime, gzip, hashlib, hmac, json, os, sys, time, urllib.error, urllib.request, uuid
+from cryptography.hazmat.primitives import padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+# Secretos del host (solo root): clave E2EE y token claude-host.
+SECRETS = os.environ.get('EASYCLIPBOARD_SECRETS', '/etc/easyclipboard')
+URL = 'http://127.0.0.1:18767/v1/clipboard/live'
+FROM = 'claude-host'
+MAX_TEXT = 4 * 1024 * 1024
+MAX_IMAGE = 2 * 1024 * 1024  # PNG, igual que los fijados de imagen
+IMAGES = '/var/tmp/clipboard'
+PNG_MAGIC = b'\x89PNG\r\n\x1a\n'
+
+
+def secrets():
+    try:
+        key = base64.b64decode(open(os.path.join(SECRETS, 'clipboard.key')).read().strip())
+        token = open(os.path.join(SECRETS, 'claude-host.token')).read().strip()
+    except PermissionError:
+        sys.exit('clipboard: hace falta root (los secretos son solo de root).')
+    if len(key) != 64:
+        sys.exit('clipboard: clave inválida en /etc/easyclipboard/clipboard.key.')
+    enc = hmac.new(key, b'EasyClipboard/enc/v1', hashlib.sha256).digest()
+    mac = hmac.new(key, b'EasyClipboard/mac/v1', hashlib.sha256).digest()
+    return enc, mac, token
+
+
+def request(token, method, body=None):
+    headers = {'Authorization': 'Bearer ' + token}
+    if body is not None:
+        headers['Content-Type'] = 'application/octet-stream'
+    try:
+        with urllib.request.urlopen(urllib.request.Request(URL, data=body, method=method, headers=headers), timeout=30) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return 404, b''
+        if e.code in (401, 403):
+            sys.exit('clipboard: el servidor rechazó el token claude-host.')
+        sys.exit(f'clipboard: HTTP {e.code}.')
+    except urllib.error.URLError as e:
+        sys.exit(f'clipboard: sin conexión con el servidor ({e.reason}).')
+
+
+def read_doc():
+    enc, mac, token = secrets()
+    status, blob = request(token, 'GET')
+    if status == 404:
+        return None
+    if len(blob) < 4 + 16 + 16 + 32 or blob[:4] != b'ECS1':
+        sys.exit('clipboard: contenido remoto con formato desconocido.')
+    if not hmac.compare_digest(hmac.new(mac, blob[:-32], hashlib.sha256).digest(), blob[-32:]):
+        sys.exit('clipboard: la clave no coincide con la de los equipos.')
+    d = Cipher(algorithms.AES(enc), modes.CBC(blob[4:20])).decryptor()
+    padded = d.update(blob[20:-32]) + d.finalize()
+    u = padding.PKCS7(128).unpadder()
+    return json.loads(gzip.decompress(u.update(padded) + u.finalize()))
+
+
+def png_info(png):
+    if png[:8] == PNG_MAGIC and png[12:16] == b'IHDR':
+        return f"{int.from_bytes(png[16:20], 'big')}×{int.from_bytes(png[20:24], 'big')}"
+    return '?×?'
+
+
+def image_bytes(doc):
+    try:
+        return base64.b64decode(doc.get('png') or '', validate=True)
+    except Exception:
+        sys.exit('clipboard: la imagen remota no es Base64 válido.')
+
+
+def describe(doc):
+    t = datetime.datetime.fromtimestamp(doc.get('time', 0) / 1000).strftime('%Y-%m-%d %H:%M:%S')
+    if doc.get('kind') == 'image':
+        png = image_bytes(doc)
+        what = f'imagen PNG {png_info(png)} · {len(png) // 1024} KB'
+    else:
+        what = f"{len(doc.get('text') or '')} caracteres"
+    return f"de {doc.get('from', '?')} · {t} · {what}"
+
+
+def save_image(doc):
+    png = image_bytes(doc)
+    if png[:8] != PNG_MAGIC:
+        sys.exit('clipboard: la imagen remota no es un PNG.')
+    os.makedirs(IMAGES, mode=0o700, exist_ok=True)
+    os.chmod(IMAGES, 0o700)
+    t = datetime.datetime.fromtimestamp(doc.get('time', 0) / 1000).strftime('%Y%m%d-%H%M%S')
+    path = os.path.join(IMAGES, f"{t}-{str(doc.get('id', 'x'))[:8]}.png")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'wb') as f:
+        f.write(png)
+    return path
+
+
+def put(doc):
+    enc, mac, token = secrets()
+    p = padding.PKCS7(128).padder()
+    plain = p.update(gzip.compress(json.dumps(doc, ensure_ascii=False).encode('utf-8'))) + p.finalize()
+    iv = os.urandom(16)
+    e = Cipher(algorithms.AES(enc), modes.CBC(iv)).encryptor()
+    head = b'ECS1' + iv + e.update(plain) + e.finalize()
+    request(token, 'PUT', head + hmac.new(mac, head, hashlib.sha256).digest())
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else 'ayuda'
+    if cmd in ('leer', 'read', 'get'):
+        doc = read_doc()
+        if doc is None:
+            sys.exit('clipboard: todavía no se ha copiado nada.')
+        print(describe(doc), file=sys.stderr)
+        if doc.get('kind') == 'image':
+            print(save_image(doc))
+            return
+        sys.stdout.write(doc.get('text') or '')
+        if sys.stdout.isatty():
+            sys.stdout.write('\n')
+    elif cmd in ('estado', 'status'):
+        doc = read_doc()
+        print('vacío' if doc is None else describe(doc))
+    elif cmd in ('copiar', 'copy', 'set') and len(args) >= 2 and args[1] in ('--imagen', '--image', '-i'):
+        if len(args) != 3:
+            sys.exit('clipboard: uso: clipboard copiar --imagen archivo.png')
+        try:
+            png = open(args[2], 'rb').read(MAX_IMAGE + 1)
+        except OSError as e:
+            sys.exit(f'clipboard: no se pudo leer la imagen ({e.strerror}).')
+        if png[:8] != PNG_MAGIC:
+            sys.exit('clipboard: solo se admiten imágenes PNG.')
+        if len(png) > MAX_IMAGE:
+            sys.exit('clipboard: la imagen supera 2 MB.')
+        put({'v': 1, 'id': uuid.uuid4().hex, 'kind': 'image', 'png': base64.b64encode(png).decode('ascii'),
+             'time': int(time.time() * 1000), 'from': FROM})
+        print(f'Imagen copiada en el portapapeles del PC y del móvil ({png_info(png)}, {len(png) // 1024} KB).', file=sys.stderr)
+    elif cmd in ('copiar', 'copy', 'set'):
+        text = ' '.join(args[1:]) if len(args) > 1 else sys.stdin.read()
+        if not text.strip():
+            sys.exit('clipboard: no hay texto que copiar.')
+        if len(text) > MAX_TEXT:
+            sys.exit('clipboard: el texto supera 4 MB.')
+        put({'v': 1, 'id': uuid.uuid4().hex, 'kind': 'text', 'text': text, 'time': int(time.time() * 1000), 'from': FROM})
+        print(f'Copiado en el portapapeles del PC y del móvil ({len(text)} caracteres).', file=sys.stderr)
+    else:
+        print(__doc__.strip())
+        sys.exit(0 if cmd in ('ayuda', 'help', '-h', '--help') else 2)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,6 +1,6 @@
 # EasyClipboard para Android
 
-Cliente de ClipboardSecretServer (`/home/SecretServer/clipboard-secret-server/`), compatible con EasyClipboard para Windows (mismo cifrado `ECS1` y misma clave).
+Cliente de ClipboardSecretServer (`/home/EasyClipboard/server/`), compatible con EasyClipboard para Windows (mismo cifrado `ECS1` y misma clave).
 
 - **PC → móvil:** automático (servicio en primer plano con SSE `event: live`).
 - **Móvil → PC:** automático gracias al **vigilante** (`Watcher.java`). Android 10+ no deja a las apps leer el portapapeles en segundo plano, pero el usuario shell de ADB tiene `READ_CLIPBOARD_IN_BACKGROUND`. El host lo lanza con `app_process` desde el propio APK (`watcher.sh`, proceso `easyclipboard-watcher`), escucha los cambios del portapapeles y pasa el texto a la app con un broadcast explícito a `ClipReceiver`. El receptor exige ese mismo permiso al emisor, así que ninguna app normal puede inyectar texto. No pasa contraseñas (`EXTRA_IS_SENSITIVE`), ni lo que llegó del PC, ni textos de más de 100 000 caracteres.
@@ -15,4 +15,4 @@ Cliente de ClipboardSecretServer (`/home/SecretServer/clipboard-secret-server/`)
 - Config cifrada con Android Keystore. Token del móvil: `pixel`.
 
 Compilar e instalar: `./build.sh --install` (el dispositivo ADB se toma de `SERIAL` o del archivo local `.serial`, p. ej. `100.x.y.z:5555`) (sin Gradle; reutiliza `keystore.jks`, no lo borres). Además concede notificaciones, añade la app a `deviceidle whitelist` y permite ejecución en segundo plano.
-Rellenar URL y token desde el host sin mostrarlo: `am start -n com.example.easyclipboard/.MainActivity --es url https://<host>.<tailnet>.ts.net:1445 --es token "$(cat …/secrets/pixel.token)"` (no se guarda hasta pulsar Guardar).
+Rellenar URL y token desde el host sin mostrarlo: `am start -n com.example.easyclipboard/.MainActivity --es url https://<host>.<tailnet>.ts.net:1445 --es token "$(cat /etc/easyclipboard/pixel.token)"` (no se guarda hasta pulsar Guardar).
