@@ -13,7 +13,8 @@ KS=${KEYSTORE:-/home/GavalosAPK/keystores/easyclipboard.jks}
 cd "$(dirname "$0")"; rm -rf out; mkdir -p out/classes
 javac --release 11 -cp "$JAR" -d out/classes $(find src -name '*.java')
 "$BT/d8" --min-api 30 --lib "$JAR" --output out $(find out/classes -name '*.class')
-"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -o out/unsigned.apk
+"$BT/aapt2" compile --dir res -o out/res.zip
+"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -o out/unsigned.apk out/res.zip
 (cd out && zip -q unsigned.apk classes.dex)
 "$BT/zipalign" -f 4 out/unsigned.apk out/aligned.apk
 [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass easyclipboard \

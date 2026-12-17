@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.example.easyclipboard" android:versionCode="7" android:versionName="1.5">
+    package="com.example.easyclipboard" android:versionCode="8" android:versionName="1.6">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <queries><package android:name="com.tailscale.ipn"/></queries>
-    <application android:label="EasyClipboard" android:icon="@android:drawable/ic_menu_edit"
+    <application android:label="EasyClipboard" android:icon="@mipmap/ic_launcher"
         android:allowBackup="false" android:theme="@android:style/Theme.DeviceDefault.DayNight">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
